@@ -11,7 +11,6 @@ from maubot.handlers import event, command
 class EchoBot(Plugin):
     async def get_location_data(self, ip: Optional[str] = None):
         """Gets IP, Country and ISP info."""
-        # Nota: ip-api.com gratuito requiere HTTP. HTTPS es solo para planes Pro.
         url = f"http://ip-api.com/json/{ip}" if ip else "http://ip-api.com/json/"
         try:
             async with self.http.get(url) as resp:
@@ -25,8 +24,11 @@ class EchoBot(Plugin):
             return "N/A", "Unknown", "Unknown Provider"
 
     def resolve_public_endpoint(self, domain: str) -> str:
+        """Resolves the domain IP, stripping port if necessary."""
         try:
-            return socket.gethostbyname(domain)
+
+            clean_domain = domain.split(":")[0]
+            return socket.gethostbyname(clean_domain)
         except Exception:
             return "N/A"
 
@@ -39,12 +41,12 @@ class EchoBot(Plugin):
         return "Residential / Business"
 
     async def run_test(self, evt: MessageEvent) -> None:
-        # 1. Ping
+        # 1. Capture timing
         now_ms = int(time() * 1000)
         latency = f"{now_ms - evt.timestamp} ms"
         received_at = datetime.fromtimestamp(now_ms / 1000.0).strftime('%Y-%m-%d %H:%M:%S')
 
-        # 2. Data
+        # 2. Sender Data
         sender_mxid = evt.sender
         sender_domain = sender_mxid.split(':', 1)[1]
         sender_ip = self.resolve_public_endpoint(sender_domain)
@@ -52,19 +54,18 @@ class EchoBot(Plugin):
         sender_type = self.identify_type(sender_isp)
         sent_at = datetime.fromtimestamp(evt.timestamp / 1000.0).strftime('%Y-%m-%d %H:%M:%S')
 
+        # 3. Receiver / Bot Data
         bot_hs_domain = self.client.mxid.split(':', 1)[1]
         bot_hs_ip = self.resolve_public_endpoint(bot_hs_domain)
-        _, bot_hs_loc, bot_hs_isp = await self.get_location_data(bot_hs_ip)
-        bot_hs_type = self.identify_type(bot_hs_isp)
-
+        
         hosting_ip, hosting_loc, hosting_isp = await self.get_location_data()
         hosting_type = self.identify_type(hosting_isp)
         is_remote = (bot_hs_ip != hosting_ip and bot_hs_ip != "N/A")
 
-        # 3. Message
+        # 4. HTML
         html_body = (
             f"✅ <b>Test successful</b><br/>"
-            f"Message received and processed<br/>"
+            f"Message received by server<br/>"
             f"<br/>"
             f"<b>SENDER SERVER INFO</b><br/>"
             f"• <b>Server:</b> {sender_domain}<br/>"
@@ -82,8 +83,8 @@ class EchoBot(Plugin):
         html_body += f"<b>RECEIVER SERVER INFO</b><br/>"
         if is_remote:
             html_body += (
-                f"• <b>Server:</b> {bot_hs_domain}<br/>"
-                f"• <b>Server IP:</b> {bot_hs_ip}<br/>"
+                f"• <b>Homeserver:</b> {bot_hs_domain}<br/>"
+                f"• <b>Homeserver IP:</b> {bot_hs_ip}<br/>"
                 f"• <b>Hosting IP:</b> {hosting_ip}<br/>"
             )
         else:
