@@ -1,7 +1,7 @@
 from typing import Optional
 from time import time
 import socket
-from datetime import datetime
+from datetime import datetime, timezone
 from html import escape
 
 from mautrix.types import TextMessageEventContent, MessageType, Format, RelatesTo, RelationType, EventType
@@ -26,40 +26,29 @@ class EchoBot(Plugin):
     def resolve_public_endpoint(self, domain: str) -> str:
         """Resolves the domain IP, stripping port if necessary."""
         try:
-
             clean_domain = domain.split(":")[0]
             return socket.gethostbyname(clean_domain)
         except Exception:
             return "N/A"
 
-    def identify_type(self, isp_name: str) -> str:
-        isp_lower = isp_name.lower()
-        hosting_keywords = ["hetzner", "digitalocean", "amazon", "aws", "google", "cloud", 
-                            "ovh", "contabo", "linode", "vultr", "cloudflare"]
-        if any(kw in isp_lower for kw in hosting_keywords):
-            return "Data Center / VPS"
-        return "Residential / Business"
-
     async def run_test(self, evt: MessageEvent) -> None:
-        # 1. Capture timing
+        # 1. Capture timing (UTC)
         now_ms = int(time() * 1000)
         latency = f"{now_ms - evt.timestamp} ms"
-        received_at = datetime.fromtimestamp(now_ms / 1000.0).strftime('%Y-%m-%d %H:%M:%S')
+        received_at = datetime.fromtimestamp(now_ms / 1000.0, tz=timezone.utc).strftime('%Y-%m-%d %H:%M:%S UTC')
 
         # 2. Sender Data
         sender_mxid = evt.sender
         sender_domain = sender_mxid.split(':', 1)[1]
         sender_ip = self.resolve_public_endpoint(sender_domain)
         _, sender_loc, sender_isp = await self.get_location_data(sender_ip)
-        sender_type = self.identify_type(sender_isp)
-        sent_at = datetime.fromtimestamp(evt.timestamp / 1000.0).strftime('%Y-%m-%d %H:%M:%S')
+        sent_at = datetime.fromtimestamp(evt.timestamp / 1000.0, tz=timezone.utc).strftime('%Y-%m-%d %H:%M:%S UTC')
 
         # 3. Receiver / Bot Data
         bot_hs_domain = self.client.mxid.split(':', 1)[1]
         bot_hs_ip = self.resolve_public_endpoint(bot_hs_domain)
         
         hosting_ip, hosting_loc, hosting_isp = await self.get_location_data()
-        hosting_type = self.identify_type(hosting_isp)
         is_remote = (bot_hs_ip != hosting_ip and bot_hs_ip != "N/A")
 
         # 4. HTML
@@ -71,7 +60,7 @@ class EchoBot(Plugin):
             f"• <b>Server:</b> {sender_domain}<br/>"
             f"• <b>Sent at:</b> {sent_at}<br/>"
             f"• <b>Public Endpoint IP:</b> {sender_ip}<br/>"
-            f"• <b>Provider:</b> {sender_isp} ({sender_type})<br/>"
+            f"• <b>Provider:</b> {sender_isp}<br/>"
             f"• <b>Location:</b> {sender_loc}<br/>"
             f"• <b>User:</b> <code>{sender_mxid}</code><br/>"
             f"<br/>"
@@ -95,7 +84,7 @@ class EchoBot(Plugin):
 
         html_body += (
             f"• <b>Received at:</b> {received_at}<br/>"
-            f"• <b>Provider:</b> {hosting_isp} ({hosting_type})<br/>"
+            f"• <b>Provider:</b> {hosting_isp}<br/>"
             f"• <b>Location:</b> {hosting_loc}<br/>"
             f"• <b>Latency:</b> {latency}"
         )
